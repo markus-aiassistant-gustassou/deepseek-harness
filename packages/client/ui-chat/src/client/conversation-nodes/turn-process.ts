@@ -64,7 +64,7 @@ function visibleAssistantEvent(event: ConversationEvent): boolean {
   if (event.type === 'assistant/attempt') return false
   return event.type === 'assistant/message'
     && event.surfaceOp === 'append'
-    && toAssistantBlocks(event.data.message.content).some((block) => {
+    && toAssistantBlocks(event.data.message.content, event.data.message.source).some((block) => {
       if (block.kind === 'tool-call') return false
       if (block.kind === 'text' || block.kind === 'reasoning') return block.text.trim() !== ''
       return true
@@ -211,7 +211,7 @@ function updateProcessState(state: TurnProcessState, event: ConversationEvent): 
   let current = state
   if (event.type === 'assistant/message'
     && event.surfaceOp === 'append'
-    && hasAssistantReplyContent(toAssistantBlocks(event.data.message.content))) {
+    && hasAssistantReplyContent(toAssistantBlocks(event.data.message.content, event.data.message.source))) {
     const messageCountByStep = new Map(current.messageCountByStep)
     messageCountByStep.set(event.data.step, (messageCountByStep.get(event.data.step) ?? 0) + 1)
     current = { ...current, messageCountByStep, messageCount: current.messageCount + 1 }

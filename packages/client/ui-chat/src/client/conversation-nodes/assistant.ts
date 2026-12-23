@@ -161,7 +161,7 @@ function settleMessage(
   match: ConversationMatch,
   event: SessionEvent<'assistant/message'>,
 ): AssistantState {
-  const blocks = toAssistantBlocks(event.data.message.content)
+  const blocks = toAssistantBlocks(event.data.message.content, event.data.message.source)
   const visibleByIndex = blocks.map(blockIsVisible)
   return {
     ...state,
@@ -198,7 +198,7 @@ function finalNode(
       time: event.time,
       turn: state.turn,
       step: state.step,
-      blocks: toAssistantBlocks(event.data.message.content),
+      blocks: toAssistantBlocks(event.data.message.content, event.data.message.source),
       usage: event.data.usage,
       ...event.data.interrupted === true ? { interrupted: true } : {},
     }

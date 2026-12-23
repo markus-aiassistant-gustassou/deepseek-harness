@@ -98,12 +98,68 @@ export function skillInvocationName(source: unknown): string | null {
 }
 
 /**
+ * Whether one replay text signature declares the Responses commentary phase.
+ * @param signature - Adapter-private text signature from a replay block.
+ * @returns true only for a well-formed v1 signature with phase commentary.
+ */
+function isCommentaryTextSignature(signature: unknown): boolean {
+  if (typeof signature !== 'string') return false
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(signature)
+  } catch {
+    return false
+  }
+  const record = asRecord(parsed)
+  if (record === null) return false
+  return record['v'] === 1 && typeof record['id'] === 'string' && record['phase'] === 'commentary'
+}
+
+/**
+ * Read the per-block pi-ai replay entries aligned with finalized content.
+ * @param source - Durable message source carrying adapter-private replay state.
+ * @param blockCount - Finalized content block count the entries must match.
+ * @returns Aligned replay entries, or undefined for any other replay origin.
+ */
+function commentaryReplayBlocks(source: unknown, blockCount: number): readonly unknown[] | undefined {
+  const sourceRecord = asRecord(source)
+  if (sourceRecord === null) return undefined
+  const replayState = asRecord(sourceRecord['replayState'])
+  if (replayState === null) return undefined
+  const response = asRecord(replayState['response'])
+  if (response?.['kind'] !== 'pi-ai' || response['version'] !== 2) return undefined
+  const blocks = replayState['blocks']
+  if (!Array.isArray(blocks)) return undefined
+  const entries: readonly unknown[] = blocks
+  if (entries.length !== blockCount) return undefined
+  return entries
+}
+
+/**
  * Classify finalized Assistant content for Chat rendering.
  * @param content - Core content blocks.
+ * @param source - Durable message source; a pi-ai replay entry whose text
+ *   signature declares the commentary phase marks intermediate narration
+ *   (process content), not a reply.
  * @returns Chat blocks in source order.
  */
-export function toAssistantBlocks(content: readonly ContentBlock[]): AssistantBlock[] {
-  return content.map(toAssistantBlock)
+export function toAssistantBlocks(content: readonly ContentBlock[], source?: unknown): AssistantBlock[] {
+  const replayBlocks = commentaryReplayBlocks(source, content.length)
+  const commentary = content.map((block, index) => {
+    if (block.type !== 'text' || replayBlocks === undefined) return false
+    const replay = asRecord(replayBlocks[index])
+    if (replay?.['type'] !== 'text') return false
+    return isCommentaryTextSignature(replay['textSignature'])
+  })
+  const hasToolCall = content.some(block => block.type === 'tool-call')
+  const hasFinalText = content.some((block, index) => block.type === 'text' && commentary[index] !== true)
+  const reclassify = hasToolCall || hasFinalText
+  return content.map((block, index) => {
+    if (reclassify && commentary[index] === true && block.type === 'text') {
+      return { kind: 'reasoning', text: block.text }
+    }
+    return toAssistantBlock(block)
+  })
 }
 
 /**
